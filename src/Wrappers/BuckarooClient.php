@@ -51,15 +51,9 @@ class BuckarooClient
             return false;
         }
 
-        $data = is_string($payload) ? json_decode($payload, true) : $payload;
-
-        if (is_array($data) && $this->hasResplittableFormValue($data)) {
-            return false;
-        }
-
         $replyHandler = new ReplyHandler(
             $this->getClientConfig(),
-            $payload,
+            is_array($payload) ? $this->restoreEmptyFormValues($payload) : $payload,
             $authHeader ?? '',
             $url
         );
@@ -68,28 +62,15 @@ class BuckarooClient
     }
 
     /**
-     * The form signature joins signed `key=value` pairs without a separator, so a signed
-     * value that contains `brq_x=`, `add_x=` or `cust_x=` can be re-split into other fields
-     * under the same signature. JSON replies are signed over the whole body and are skipped,
-     * using the same check as the SDK reply handler.
+     * Laravel turns empty form fields into null, while Buckaroo signed them as empty strings.
      */
-    protected function hasResplittableFormValue(array $data): bool
+    protected function restoreEmptyFormValues(array $payload): array
     {
-        if (array_key_exists('Transaction', $data) || array_key_exists('DataRequest', $data)) {
-            return false;
+        if (array_key_exists('Transaction', $payload) || array_key_exists('DataRequest', $payload)) {
+            return $payload;
         }
 
-        foreach ($data as $key => $value) {
-            if (
-                is_string($value)
-                && in_array(explode('_', strtolower((string) $key))[0], ['brq', 'add', 'cust'], true)
-                && preg_match('/(brq|add|cust)_[^=]*=/i', html_entity_decode($value))
-            ) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_map(fn ($value) => $value ?? '', $payload);
     }
 
     public function __call($name, $arguments)
